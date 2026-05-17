@@ -1,0 +1,56 @@
+# Isekai AI (Web)
+
+A simple BYOK story chatbot that runs in your browser. Uses [OpenRouter](https://openrouter.ai/) for AI responses.
+
+## Run locally
+
+1. Open a terminal in this project folder.
+2. Start a local server (pick one):
+
+   **Python 3:**
+   ```bash
+   python -m http.server 8000
+   ```
+
+   **Python 2:**
+   ```bash
+   python -m SimpleHTTPServer 8000
+   ```
+
+3. Open **http://localhost:8000** in your browser.
+
+> Do not open `index.html` directly from the file explorer (`file://`). Some features (PWA, fetch) work best over `http://localhost`.
+
+## Mobile testing
+
+1. Connect your phone and PC to the same Wi‑Fi.
+2. Find your PC’s local IP (e.g. `ipconfig` on Windows).
+3. On your phone’s browser, open `http://YOUR_PC_IP:8000`.
+4. Use “Add to Home Screen” for a fullscreen app-like experience.
+
+## First-time setup
+
+1. Open **Settings** (gear icon).
+2. Paste your **OpenRouter API key**.
+3. Confirm the model (default: `mistralai/mistral-nemo`).
+4. Tap **Save**.
+
+## Features
+
+- **New chat** — fresh story files per session
+- **Story files** — edit response instructions, timeline, character, and progression per chat
+- **Tap AI messages** to edit them
+- **Rename / archive / delete** chats from the sidebar
+- **Auto-extract** — lines starting with `@@TIMELINE:`, `@@CHARACTER:`, or `@@PROGRESSION:` in AI replies append to the matching file
+
+## Files
+
+| File | Purpose |
+|------|---------|
+| `index.html` | App layout |
+| `style.css` | Dark theme styles |
+| `script.js` | App logic & OpenRouter API |
+| `manifest.json` | PWA install / fullscreen |
+| `images/icon.svg` | App icon |
+
+Data is stored in your browser’s `localStorage` (API key included — use only on devices you trust).

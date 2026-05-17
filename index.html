@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d0d12" />
+  <meta name="description" content="Isekai AI — BYOK story chatbot powered by OpenRouter" />
+  <title>Isekai AI</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="images/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <aside id="sidebar" class="sidebar" aria-label="Chat sessions">
+      <header class="sidebar-header">
+        <h1 class="logo">Isekai AI</h1>
+        <button type="button" id="btn-new-chat" class="btn btn-primary" title="New chat">+ New chat</button>
+      </header>
+      <ul id="chat-list" class="chat-list" role="list"></ul>
+      <p id="no-chats" class="muted empty-hint">No chats yet. Start a new adventure.</p>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button type="button" id="btn-toggle-sidebar" class="btn btn-icon" aria-label="Toggle chats">☰</button>
+        <h2 id="chat-title" class="chat-title">New adventure</h2>
+        <div class="topbar-actions">
+          <button type="button" id="btn-files" class="btn btn-ghost" title="Story files">Files</button>
+          <button type="button" id="btn-usage" class="btn btn-ghost" title="All-time usage">Usage</button>
+          <button type="button" id="btn-settings" class="btn btn-icon" aria-label="Settings" title="Settings">⚙</button>
+        </div>
+      </header>
+      <section class="usage-strip" aria-live="polite">
+        <span id="session-usage-tokens" class="usage-item">Prompt: 0 | Completion: 0 | Total: 0</span>
+        <span id="session-usage-cost" class="usage-item">Chat cost: $0.000000</span>
+      </section>
+
+      <div id="messages" class="messages" role="log" aria-live="polite"></div>
+      <p id="welcome" class="welcome muted">Send a message to begin your story.</p>
+
+      <form id="compose-form" class="compose" autocomplete="off">
+        <textarea id="user-input" rows="1" placeholder="Type your message…" aria-label="Message"></textarea>
+        <button type="submit" id="btn-send" class="btn btn-primary" aria-label="Send">Send</button>
+      </form>
+      <p id="status" class="status muted" role="status" aria-live="polite"></p>
+    </main>
+  </div>
+
+  <dialog id="settings-dialog" class="modal">
+    <form method="dialog" class="modal-body" id="settings-form">
+      <h3>Settings</h3>
+      <p class="muted small">Behavior is controlled by your response instruction file per chat.</p>
+      <label class="field">
+        <span>OpenRouter API key</span>
+        <input type="password" id="api-key" autocomplete="off" placeholder="sk-or-…" />
+      </label>
+      <label class="field">
+        <span>Model name</span>
+        <input type="text" id="model-name" placeholder="mistralai/mistral-nemo" />
+      </label>
+      <label class="field">
+        <span>Provider preference order (optional)</span>
+        <input type="text" id="provider-order" placeholder="openai, anthropic" />
+      </label>
+      <label class="field field-inline">
+        <input type="checkbox" id="prefer-cheapest" />
+        <span>Prefer cheapest provider</span>
+      </label>
+      <label class="field field-inline">
+        <input type="checkbox" id="disable-fallback" />
+        <span>Disable provider fallback</span>
+      </label>
+      <p class="muted small">When fallback is disabled, requests fail instead of switching to another provider.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="settings-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="files-dialog" class="modal modal-wide">
+    <div class="modal-body">
+      <h3>Story files</h3>
+      <p class="muted small">Edit files for this chat. Saved automatically.</p>
+      <div class="file-tabs" role="tablist">
+        <button type="button" class="file-tab active" data-file="response_instruction">Response instruction</button>
+        <button type="button" class="file-tab" data-file="story_timeline">Story timeline</button>
+        <button type="button" class="file-tab" data-file="character">Character</button>
+        <button type="button" class="file-tab" data-file="progression">Progression</button>
+      </div>
+      <textarea id="file-editor" class="file-editor" spellcheck="false"></textarea>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="files-close">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="edit-dialog" class="modal">
+    <form class="modal-body" id="edit-form">
+      <h3>Edit AI response</h3>
+      <textarea id="edit-content" class="file-editor" rows="8"></textarea>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="edit-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rename-dialog" class="modal">
+    <form class="modal-body" id="rename-form">
+      <h3>Rename chat</h3>
+      <label class="field">
+        <span>Chat name</span>
+        <input type="text" id="rename-input" maxlength="80" placeholder="Enter chat name" />
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="rename-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="usage-dialog" class="modal">
+    <div class="modal-body">
+      <h3>All-time usage</h3>
+      <p class="muted small">Includes usage from all chats, even deleted ones.</p>
+      <div class="usage-summary">
+        <p id="alltime-usage-prompt" class="usage-line">Prompt tokens: 0</p>
+        <p id="alltime-usage-completion" class="usage-line">Completion tokens: 0</p>
+        <p id="alltime-usage-total" class="usage-line">Total tokens: 0</p>
+        <p id="alltime-usage-cost" class="usage-line">Estimated cost: $0.000000</p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-danger" id="usage-reset">Reset</button>
+        <button type="button" class="btn btn-primary" id="usage-close">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="script.js"></script>
+</body>
+</html>

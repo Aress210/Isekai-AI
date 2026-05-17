@@ -5,6 +5,8 @@
 const STORAGE_KEY = "isekai_ai_v1";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "mistralai/mistral-nemo";
+let removedPersistedApiKey = false;
+let storageFullStatusActive = false;
 
 const FILE_KEYS = [
   "response_instruction",
@@ -87,9 +89,16 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const hadPersistedApiKey =
+        typeof parsed.settings?.apiKey === "string" &&
+        parsed.settings.apiKey.trim().length > 0;
+      if (hadPersistedApiKey) {
+        removedPersistedApiKey = true;
+      }
       return {
         settings: {
-          apiKey: parsed.settings?.apiKey ?? "",
+          // API key is intentionally never loaded from persistence.
+          apiKey: "",
           modelName: parsed.settings?.modelName ?? DEFAULT_MODEL,
           providerOrder: parsed.settings?.providerOrder ?? "",
           preferCheapestProvider: Boolean(parsed.settings?.preferCheapestProvider),
@@ -120,7 +129,41 @@ function loadState() {
 }
 
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  // Persist everything except API key.
+  const persistableState = {
+    ...state,
+    settings: {
+      ...state.settings,
+      apiKey: "",
+    },
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(persistableState));
+    if (storageFullStatusActive) {
+      storageFullStatusActive = false;
+      setStatus("");
+    }
+    return true;
+  } catch (err) {
+    if (isStorageQuotaExceededError(err)) {
+      storageFullStatusActive = true;
+      setStatus("Storage is full. Delete old chat sessions and try again.", true);
+      return false;
+    }
+    console.error("Failed to persist app state:", err);
+    setStatus("Failed to save local data.", true);
+    return false;
+  }
+}
+
+function isStorageQuotaExceededError(err) {
+  return (
+    err instanceof DOMException &&
+    (err.name === "QuotaExceededError" ||
+      err.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+      err.code === 22 ||
+      err.code === 1014)
+  );
 }
 
 function uid() {
@@ -920,6 +963,9 @@ if (state.sessions.length === 0) {
   createSession();
 } else if (!state.activeSessionId) {
   state.activeSessionId = state.sessions[0].id;
+  saveState();
+}
+if (removedPersistedApiKey) {
   saveState();
 }
 

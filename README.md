@@ -53,4 +53,4 @@ A simple BYOK story chatbot that runs in your browser. Uses [OpenRouter](https:/
 | `manifest.json` | PWA install / fullscreen |
 | `images/icon.svg` | App icon |
 
-Data is stored in your browser’s `localStorage` (API key included — use only on devices you trust).
+Data is stored in your browser’s `localStorage` (chat sessions, files, and usage). The API key is not persisted and must be re-entered after reload.

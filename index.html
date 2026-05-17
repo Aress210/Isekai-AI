@@ -32,7 +32,7 @@
         </div>
       </header>
       <section class="usage-strip" aria-live="polite">
-        <span id="session-usage-tokens" class="usage-item">Prompt: 0 | Completion: 0 | Total: 0</span>
+        <span id="session-usage-tokens" class="usage-item">Input tokens: 0 | Output tokens: 0</span>
         <span id="session-usage-cost" class="usage-item">Chat cost: $0.000000</span>
       </section>
 
@@ -74,8 +74,10 @@
       <p class="muted small">When fallback is disabled, requests fail instead of switching to another provider.</p>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="settings-cancel">Cancel</button>
+        <button type="button" class="btn btn-secondary" id="show-pricing">Show Pricing</button>
         <button type="submit" class="btn btn-primary" value="save">Save</button>
       </div>
+      <div id="pricing-display" style="margin-top: 15px;"></div>
     </form>
   </dialog>
 
@@ -126,9 +128,8 @@
       <h3>All-time usage</h3>
       <p class="muted small">Includes usage from all chats, even deleted ones.</p>
       <div class="usage-summary">
-        <p id="alltime-usage-prompt" class="usage-line">Prompt tokens: 0</p>
-        <p id="alltime-usage-completion" class="usage-line">Completion tokens: 0</p>
-        <p id="alltime-usage-total" class="usage-line">Total tokens: 0</p>
+        <p id="alltime-usage-prompt" class="usage-line">Input tokens: 0</p>
+        <p id="alltime-usage-completion" class="usage-line">Output tokens: 0</p>
         <p id="alltime-usage-cost" class="usage-line">Estimated cost: $0.000000</p>
       </div>
       <div class="modal-actions">

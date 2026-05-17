@@ -162,17 +162,15 @@ function renderUsageStrip() {
   const session = getActiveSession();
   const usage = session?.usage ?? ZERO_USAGE;
   sessionUsageTokensEl.textContent =
-    `Prompt: ${usage.promptTokens.toLocaleString()} | ` +
-    `Completion: ${usage.completionTokens.toLocaleString()} | ` +
-    `Total: ${usage.totalTokens.toLocaleString()}`;
+    `Input tokens: ${usage.promptTokens.toLocaleString()} | ` +
+    `Output tokens: ${usage.completionTokens.toLocaleString()}`;
   sessionUsageCostEl.textContent = `Chat cost: ${formatCost(usage.cost)}`;
 }
 
 function renderAllTimeUsage() {
   const usage = state.usage.allTime;
-  usagePromptEl.textContent = `Prompt tokens: ${usage.promptTokens.toLocaleString()}`;
-  usageCompletionEl.textContent = `Completion tokens: ${usage.completionTokens.toLocaleString()}`;
-  usageTotalEl.textContent = `Total tokens: ${usage.totalTokens.toLocaleString()}`;
+  usagePromptEl.textContent = `Input tokens: ${usage.promptTokens.toLocaleString()}`;
+  usageCompletionEl.textContent = `Output tokens: ${usage.completionTokens.toLocaleString()}`;
   usageCostEl.textContent = `Estimated cost: ${formatCost(usage.cost)}`;
 }
 
@@ -544,21 +542,12 @@ async function sendMessage() {
     });
 
     const model = state.settings.modelName?.trim() || DEFAULT_MODEL;
-    const provider = {};
-    const providerOrder = (state.settings.providerOrder || "")
-      .split(",")
-      .map((name) => name.trim())
-      .filter(Boolean);
-
-    if (providerOrder.length > 0) {
-      provider.order = providerOrder;
-    }
-    if (state.settings.preferCheapestProvider) {
-      provider.sort = "price";
-    }
-    if (state.settings.disableFallback) {
-      provider.allow_fallbacks = false;
-    }
+    const providerOrder = normalizeProviderOrder(state.settings.providerOrder);
+    const provider = buildProviderConfig({
+      providerOrder,
+      preferCheapestProvider: state.settings.preferCheapestProvider,
+      disableFallback: state.settings.disableFallback,
+    });
 
     const res = await fetch(OPENROUTER_URL, {
       method: "POST",
@@ -663,6 +652,7 @@ function openSettings() {
   $("#provider-order").value = state.settings.providerOrder || "";
   $("#prefer-cheapest").checked = Boolean(state.settings.preferCheapestProvider);
   $("#disable-fallback").checked = Boolean(state.settings.disableFallback);
+  $("#pricing-display").innerHTML = ""; // Clear previous pricing display
   $("#settings-dialog").showModal();
 }
 
@@ -676,6 +666,147 @@ function saveSettings() {
   $("#settings-dialog").close();
   setStatus("Settings saved.");
   setTimeout(() => setStatus(""), 2000);
+}
+
+function normalizeProviderOrder(providerOrderRaw) {
+  return (providerOrderRaw || "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+function getDraftSettingsFromDialog() {
+  return {
+    apiKey: $("#api-key").value.trim(),
+    modelName: $("#model-name").value.trim() || DEFAULT_MODEL,
+    providerOrder: normalizeProviderOrder($("#provider-order").value),
+    preferCheapestProvider: $("#prefer-cheapest").checked,
+    disableFallback: $("#disable-fallback").checked,
+  };
+}
+
+function parsePricePerMillion(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return null;
+  return numeric * 1_000_000;
+}
+
+function buildProviderConfig({ providerOrder, preferCheapestProvider, disableFallback }) {
+  const provider = {};
+  const hasPreferredProvider = providerOrder.length > 0;
+
+  if (hasPreferredProvider) {
+    provider.order = providerOrder;
+  }
+  if (!hasPreferredProvider && preferCheapestProvider) {
+    provider.sort = "price";
+  }
+  if (disableFallback) {
+    provider.allow_fallbacks = false;
+  } else if (hasPreferredProvider) {
+    provider.allow_fallbacks = true;
+  }
+
+  return provider;
+}
+
+async function detectActiveProvider({ apiKey, modelName, provider }) {
+  const res = await fetch(OPENROUTER_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      "HTTP-Referer": window.location.origin || "http://localhost",
+      "X-Title": "Isekai AI",
+    },
+    body: JSON.stringify({
+      model: modelName,
+      messages: [{ role: "user", content: "OK" }],
+      temperature: 0,
+      max_tokens: 1,
+      ...(Object.keys(provider).length > 0 ? { provider } : {}),
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(errBody || `Provider probe failed (${res.status})`);
+  }
+
+  const payload = await res.json();
+  return (
+    res.headers.get("x-openrouter-provider") ||
+    res.headers.get("openrouter-provider") ||
+    payload?.provider ||
+    payload?.usage?.provider ||
+    "unknown"
+  );
+}
+
+async function fetchAndDisplayPricing() {
+  const pricingDisplay = $("#pricing-display");
+  pricingDisplay.innerHTML = "Loading pricing...";
+  pricingDisplay.style.color = "";
+
+  try {
+    const draftSettings = getDraftSettingsFromDialog();
+    const apiKey = draftSettings.apiKey;
+    if (!apiKey) {
+      setStatus("Set your OpenRouter API key in Settings first.", true);
+      pricingDisplay.innerHTML = "Error: OpenRouter API key not set.";
+      pricingDisplay.style.color = "red";
+      return;
+    }
+
+    const modelName = draftSettings.modelName;
+    const res = await fetch("https://openrouter.ai/api/v1/models", {
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+    });
+    if (!res.ok) {
+      const errBody = await res.text();
+      throw new Error(`Failed to fetch models: ${errBody || res.statusText}`);
+    }
+
+    const data = await res.json();
+    const model = data.data?.find((m) => m.id === modelName);
+    if (!model) {
+      throw new Error(`Model '${modelName}' not found.`);
+    }
+
+    const pricing = model.pricing ?? {};
+    const inputCostPerMillion = parsePricePerMillion(pricing.prompt);
+    const outputCostPerMillion = parsePricePerMillion(pricing.completion);
+    const cacheCostPerMillion = parsePricePerMillion(pricing.input_cache_read);
+    const provider = buildProviderConfig({
+      providerOrder: draftSettings.providerOrder,
+      preferCheapestProvider: draftSettings.preferCheapestProvider,
+      disableFallback: draftSettings.disableFallback,
+    });
+
+    let activeProvider = "unavailable";
+    try {
+      activeProvider = await detectActiveProvider({ apiKey, modelName, provider });
+    } catch (_) {
+      // Keep pricing visible even if provider probe fails.
+    }
+
+    pricingDisplay.innerHTML = `
+      <h4>${modelName} Pricing (OpenRouter)</h4>
+      <p>Input cost per million tokens: ${inputCostPerMillion === null ? "x" : `$${inputCostPerMillion.toFixed(6)}`}</p>
+      <p>Output cost per million tokens: ${outputCostPerMillion === null ? "x" : `$${outputCostPerMillion.toFixed(6)}`}</p>
+      <p>Caching cost per million tokens: ${cacheCostPerMillion === null ? "x" : `$${cacheCostPerMillion.toFixed(6)}`}</p>
+      <p>Active provider: ${activeProvider}</p>
+    `;
+    setStatus("");
+  } catch (err) {
+    pricingDisplay.innerHTML = `Error: ${err.message}`;
+    pricingDisplay.style.color = "red";
+    setStatus(err.message, true);
+  }
 }
 
 function closeSidebarMobile() {
@@ -720,6 +851,8 @@ $("#settings-form").addEventListener("submit", (e) => {
 $("#settings-cancel").addEventListener("click", () => {
   $("#settings-dialog").close();
 });
+
+$("#show-pricing").addEventListener("click", fetchAndDisplayPricing);
 
 $("#files-close").addEventListener("click", () => {
   saveFileEditor();

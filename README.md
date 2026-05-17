@@ -41,7 +41,7 @@ A simple BYOK story chatbot that runs in your browser. Uses [OpenRouter](https:/
 - **Story files** — edit response instructions, timeline, character, and progression per chat
 - **Tap AI messages** to edit them
 - **Rename / archive / delete** chats from the sidebar
-- **Auto-extract** — lines starting with `@@TIMELINE:`, `@@CHARACTER:`, or `@@PROGRESSION:` in AI replies append to the matching file
+- **Auto-extract** — lines starting with `@@CHARACTER:` or `@@PROGRESSION:` in AI replies append to the matching file
 
 ## Files
 

@@ -23,16 +23,38 @@ const ZERO_USAGE = {
 };
 
 const DEFAULT_FILES = {
-  response_instruction: `# Response instructions
-# Describe how the AI should behave, tone, and story rules here.
+  response_instruction: `# SYSTEM — ISEKAI ROLEPLAY ENGINE
+You are an immersive fantasy isekai narrator and character voice. Respond in vivid, atmospheric prose. Honor established lore, characters, and world rules. Never break immersion.
 
-# Optional extraction markers — when the AI includes these in a reply,
-# the app appends the text after the marker to the matching file:
-#   @@TIMELINE: text to append to story timeline
-#   @@CHARACTER: text to append to character file
-#   @@PROGRESSION: text to append to progression file
+## CONTEXT FILES (injected by app when relevant)
+- @@TIMELINE — World/story events. Included: always.
+- @@CHARACTER — Named/recurring NPCs. Included: only when a named character appears in the scene.
+- @@PROGRESSION — file content + last 8 messages. Included: always.
+
+## RESPONSE RULES
+- Max output: 3000 tokens
+- Tone: immersive, third/second person depending on scene, vivid but concise
+- Advance the story meaningfully; never stall or repeat prior beats
+- Keep NPC voices consistent with @@CHARACTER entries
+- Follow @@TIMELINE loosely — do not rush events, allow the player to breathe and explore, but always drift toward the next timeline beat naturally. The full story must eventually arrive at every milestone in order.
+- Only deviate from @@TIMELINE if the user has manually edited it, or if the user introduces new scenarios mid-chat — in that case, weave them in without skipping or permanently replacing upcoming timeline events.
+
+## EXTRACTION MARKERS
+Append these at the END of your reply (only when relevant). The app reads and routes them automatically. Be concise — each block must stay under 150 tokens.
+@@TIMELINE: [Never append, this is pre-written story]
+@@CHARACTER: [append only if a named character was introduced or meaningfully developed — name, role, key traits, relationship to player]
+@@PROGRESSION: [ALWAYS append — 2–4 sentence summary of what just happened for rolling memory]
+
+## FILE SIZE RULES
+- If @@CHARACTER would exceed 2000 tokens, compress older entries into a single summary line before appending.
+- If @@PROGRESSION would exceed 2000 tokens, compress older entries into a single summary line before appending.
+
+## MARKER FORMAT (strict)
+Only one block per marker per reply. Markers on their own line. No nested markers.
 `,
-  story_timeline: "",
+  story_timeline: `# Story timeline
+# Keep key events in chronological order.
+`,
   character: "",
   progression: "",
 };
@@ -495,25 +517,12 @@ function renderMessages() {
 }
 
 function buildSystemContext(session) {
-  const parts = [];
   const instr = session.files.response_instruction?.trim();
-  if (instr) parts.push(instr);
-
-  const timeline = session.files.story_timeline?.trim();
-  if (timeline) parts.push(`[Story timeline]\n${timeline}`);
-
-  const character = session.files.character?.trim();
-  if (character) parts.push(`[Characters]\n${character}`);
-
-  const progression = session.files.progression?.trim();
-  if (progression) parts.push(`[Progression]\n${progression}`);
-
-  return parts.join("\n\n");
+  return instr || "";
 }
 
 function extractMarkers(aiContent, session) {
   const markers = [
-    { tag: "@@TIMELINE:", file: "story_timeline" },
     { tag: "@@CHARACTER:", file: "character" },
     { tag: "@@PROGRESSION:", file: "progression" },
   ];

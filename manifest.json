@@ -4,8 +4,8 @@
   "description": "BYOK story chatbot powered by OpenRouter",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#0d0d12",
-  "theme_color": "#0d0d12",
+  "background_color": "#050505",
+  "theme_color": "#050505",
   "orientation": "portrait-primary",
   "icons": [
     {

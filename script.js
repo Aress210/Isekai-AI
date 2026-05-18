@@ -679,8 +679,16 @@ function renderMessages() {
       const hint = document.createElement("div");
       hint.className = "message-hint";
       hint.textContent = "Tap to edit";
+      hint.setAttribute("role", "button");
+      hint.tabIndex = 0;
+      hint.addEventListener("click", () => openEditMessage(msg.id));
+      hint.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openEditMessage(msg.id);
+        }
+      });
       div.appendChild(hint);
-      div.addEventListener("click", () => openEditMessage(msg.id));
     }
 
     messagesEl.appendChild(div);

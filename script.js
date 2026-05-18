@@ -22,6 +22,17 @@ const ZERO_USAGE = {
   cost: 0,
 };
 
+const ZERO_LAST_CALL = {
+  promptTokens: 0,
+  completionTokens: 0,
+  totalTokens: 0,
+  cost: 0,
+  isEstimate: false,
+};
+
+/** @type {Map<string, { prompt: number, completion: number }>} */
+const modelPricingCache = new Map();
+
 const DEFAULT_FILES = {
   response_instruction: `# SYSTEM — ISEKAI ROLEPLAY ENGINE
 You are an immersive fantasy isekai narrator and character voice. Respond in vivid, atmospheric prose. Honor established lore, characters, and world rules. Never break immersion.
@@ -60,7 +71,9 @@ Only one block per marker per reply. Markers on their own line. No nested marker
 };
 
 /** @typedef {{ promptTokens: number, completionTokens: number, totalTokens: number, cost: number }} UsageStats */
-/** @typedef {{ id: string, title: string, createdAt: number, archived: boolean, messages: { id: string, role: string, content: string }[], files: Record<string, string>, usage: UsageStats }} ChatSession */
+/** @typedef {UsageStats & { isEstimate: boolean }} LastCallUsage */
+/** @typedef {{ id: string, timestamp: number, sessionId: string, model: string, promptTokens: number, completionTokens: number, totalTokens: number, responseCost: number, isEstimate: boolean }} UsageLedgerEntry */
+/** @typedef {{ id: string, title: string, createdAt: number, archived: boolean, messages: { id: string, role: string, content: string }[], files: Record<string, string>, usage: UsageStats, lastCallUsage: LastCallUsage, usageLedger: UsageLedgerEntry[] }} ChatSession */
 
 /** @type {{ settings: { apiKey: string, modelName: string, providerOrder: string, preferCheapestProvider: boolean, disableFallback: boolean }, sessions: ChatSession[], activeSessionId: string | null, usage: { allTime: UsageStats } }} */
 let state = loadState();
@@ -82,6 +95,7 @@ const fileEditor = $("#file-editor");
 const editContent = $("#edit-content");
 const renameInput = $("#rename-input");
 const sessionUsageTokensEl = $("#session-usage-tokens");
+const sessionUsageResponseCostEl = $("#session-usage-response-cost");
 const sessionUsageCostEl = $("#session-usage-cost");
 const usagePromptEl = $("#alltime-usage-prompt");
 const usageCompletionEl = $("#alltime-usage-completion");
@@ -97,12 +111,44 @@ function cloneUsage(usage = ZERO_USAGE) {
   };
 }
 
+function cloneLastCallUsage(lastCall = ZERO_LAST_CALL) {
+  const usage = cloneUsage(lastCall);
+  return {
+    ...usage,
+    isEstimate: Boolean(lastCall.isEstimate),
+  };
+}
+
+function normalizeLedgerEntry(entry) {
+  return {
+    id: typeof entry.id === "string" ? entry.id : uid(),
+    timestamp: Number(entry.timestamp) || Date.now(),
+    sessionId: String(entry.sessionId ?? ""),
+    model: String(entry.model ?? ""),
+    promptTokens: Number(entry.promptTokens) || 0,
+    completionTokens: Number(entry.completionTokens) || 0,
+    totalTokens: Number(entry.totalTokens) || 0,
+    responseCost: Number(entry.responseCost) || 0,
+    isEstimate: Boolean(entry.isEstimate),
+  };
+}
+
+function clearSessionUsage(session) {
+  session.usage = cloneUsage();
+  session.lastCallUsage = cloneLastCallUsage();
+  session.usageLedger = [];
+}
+
 function normalizeSession(session) {
   return {
     ...session,
     files: { ...DEFAULT_FILES, ...(session.files ?? {}) },
     messages: Array.isArray(session.messages) ? session.messages : [],
     usage: cloneUsage(session.usage),
+    lastCallUsage: cloneLastCallUsage(session.lastCallUsage),
+    usageLedger: Array.isArray(session.usageLedger)
+      ? session.usageLedger.map(normalizeLedgerEntry)
+      : [],
   };
 }
 
@@ -204,18 +250,106 @@ function addUsage(target, usageDelta) {
 }
 
 function usageFromResponse(usageObj) {
-  if (!usageObj || typeof usageObj !== "object") return cloneUsage();
+  if (!usageObj || typeof usageObj !== "object") {
+    return { ...cloneUsage(), hasReportedCost: false };
+  }
   const promptTokens = Number(usageObj.prompt_tokens ?? 0);
   const completionTokens = Number(usageObj.completion_tokens ?? 0);
   const totalTokens =
     Number(usageObj.total_tokens ?? promptTokens + completionTokens);
-  const cost = Number(usageObj.cost ?? usageObj.total_cost ?? 0);
+  const rawCost = usageObj.cost ?? usageObj.total_cost;
+  const hasReportedCost =
+    rawCost !== null && rawCost !== undefined && rawCost !== "";
+  const cost = hasReportedCost ? Number(rawCost) : 0;
   return {
     promptTokens: Number.isFinite(promptTokens) ? promptTokens : 0,
     completionTokens: Number.isFinite(completionTokens) ? completionTokens : 0,
     totalTokens: Number.isFinite(totalTokens) ? totalTokens : 0,
     cost: Number.isFinite(cost) ? cost : 0,
+    hasReportedCost,
   };
+}
+
+function toUsageStats(parsed) {
+  return {
+    promptTokens: parsed.promptTokens,
+    completionTokens: parsed.completionTokens,
+    totalTokens: parsed.totalTokens,
+    cost: parsed.cost,
+  };
+}
+
+function estimateCostFromPricing(promptTokens, completionTokens, pricing) {
+  if (!pricing) return null;
+  const promptPrice = Number(pricing.prompt);
+  const completionPrice = Number(pricing.completion);
+  if (!Number.isFinite(promptPrice) || !Number.isFinite(completionPrice)) {
+    return null;
+  }
+  const cost = promptTokens * promptPrice + completionTokens * completionPrice;
+  return Number.isFinite(cost) ? cost : null;
+}
+
+async function fetchModelPricing(apiKey, modelName) {
+  const cacheKey = modelName.trim();
+  if (!cacheKey) return null;
+  if (modelPricingCache.has(cacheKey)) {
+    return modelPricingCache.get(cacheKey);
+  }
+
+  const res = await fetch("https://openrouter.ai/api/v1/models", {
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+  });
+  if (!res.ok) return null;
+
+  const data = await res.json();
+  const model = data.data?.find((m) => m.id === cacheKey);
+  if (!model?.pricing) return null;
+
+  const pricing = {
+    prompt: Number(model.pricing.prompt),
+    completion: Number(model.pricing.completion),
+  };
+  if (!Number.isFinite(pricing.prompt) || !Number.isFinite(pricing.completion)) {
+    return null;
+  }
+
+  modelPricingCache.set(cacheKey, pricing);
+  return pricing;
+}
+
+async function resolveUsageFromApiResponse(usageObj, { apiKey, modelName }) {
+  const parsed = usageFromResponse(usageObj);
+  const usage = toUsageStats(parsed);
+
+  if (parsed.hasReportedCost) {
+    return { usage, isEstimate: false };
+  }
+
+  const hasTokens = usage.promptTokens > 0 || usage.completionTokens > 0;
+  if (hasTokens && apiKey) {
+    try {
+      const pricing = await fetchModelPricing(apiKey, modelName);
+      const estimated = estimateCostFromPricing(
+        usage.promptTokens,
+        usage.completionTokens,
+        pricing,
+      );
+      if (estimated !== null) {
+        return {
+          usage: { ...usage, cost: estimated },
+          isEstimate: true,
+        };
+      }
+    } catch (err) {
+      console.warn("Could not estimate usage cost from model pricing:", err);
+    }
+  }
+
+  return { usage, isEstimate: false };
 }
 
 function applyUsageDelta(session, usageDelta) {
@@ -223,20 +357,49 @@ function applyUsageDelta(session, usageDelta) {
   addUsage(state.usage.allTime, usageDelta);
 }
 
+function recordSuccessfulCallUsage(session, callUsage, modelName) {
+  const { usage, isEstimate } = callUsage;
+
+  session.lastCallUsage = {
+    ...cloneUsage(usage),
+    isEstimate: Boolean(isEstimate),
+  };
+
+  session.usageLedger.push({
+    id: uid(),
+    timestamp: Date.now(),
+    sessionId: session.id,
+    model: modelName,
+    promptTokens: usage.promptTokens,
+    completionTokens: usage.completionTokens,
+    totalTokens: usage.totalTokens,
+    responseCost: usage.cost,
+    isEstimate: Boolean(isEstimate),
+  });
+
+  applyUsageDelta(session, usage);
+}
+
 function renderUsageStrip() {
   const session = getActiveSession();
-  const usage = session?.usage ?? ZERO_USAGE;
+  const last = session?.lastCallUsage ?? ZERO_LAST_CALL;
+  const chatTotal = session?.usage ?? ZERO_USAGE;
+  const estimateLabel = last.isEstimate ? " (estimated)" : "";
+
   sessionUsageTokensEl.textContent =
-    `Input tokens: ${usage.promptTokens.toLocaleString()} | ` +
-    `Output tokens: ${usage.completionTokens.toLocaleString()}`;
-  sessionUsageCostEl.textContent = `Chat cost: ${formatCost(usage.cost)}`;
+    `Last call — input: ${last.promptTokens.toLocaleString()} | ` +
+    `output: ${last.completionTokens.toLocaleString()}${estimateLabel}`;
+  sessionUsageResponseCostEl.textContent =
+    `Response cost: ${formatCost(last.cost)}${estimateLabel}`;
+  sessionUsageCostEl.textContent = `Chat cost: ${formatCost(chatTotal.cost)}`;
 }
 
 function renderAllTimeUsage() {
   const usage = state.usage.allTime;
   usagePromptEl.textContent = `Input tokens: ${usage.promptTokens.toLocaleString()}`;
   usageCompletionEl.textContent = `Output tokens: ${usage.completionTokens.toLocaleString()}`;
-  usageCostEl.textContent = `Estimated cost: ${formatCost(usage.cost)}`;
+  usageTotalEl.textContent = `Total tokens: ${usage.totalTokens.toLocaleString()}`;
+  usageCostEl.textContent = `Total cost: ${formatCost(usage.cost)}`;
 }
 
 function openUsageDialog() {
@@ -245,11 +408,20 @@ function openUsageDialog() {
 }
 
 function resetAllTimeUsage() {
-  if (!confirm("Reset all-time usage counters? This cannot be undone.")) return;
+  const confirmed = confirm(
+    "Reset all usage data? This clears all-time totals and every chat's tokens, costs, and usage history. This cannot be undone.",
+  );
+  if (!confirmed) return;
+
   state.usage.allTime = cloneUsage();
+  for (const session of state.sessions) {
+    clearSessionUsage(session);
+  }
+
   saveState();
   renderAllTimeUsage();
-  setStatus("All-time usage reset.");
+  renderUsageStrip();
+  setStatus("All usage data reset.");
   setTimeout(() => setStatus(""), 2000);
 }
 
@@ -266,6 +438,8 @@ function createSession() {
     messages: [],
     files: { ...DEFAULT_FILES },
     usage: cloneUsage(),
+    lastCallUsage: cloneLastCallUsage(),
+    usageLedger: [],
   };
   state.sessions.unshift(session);
   state.activeSessionId = session.id;
@@ -623,7 +797,10 @@ async function sendMessage() {
     }
 
     const data = await res.json();
-    const usageDelta = usageFromResponse(data.usage);
+    const callUsage = await resolveUsageFromApiResponse(data.usage, {
+      apiKey,
+      modelName: model,
+    });
     let aiContent = data.choices?.[0]?.message?.content ?? "(No response)";
     aiContent = extractMarkers(aiContent, session);
 
@@ -632,7 +809,7 @@ async function sendMessage() {
       role: "assistant",
       content: aiContent,
     });
-    applyUsageDelta(session, usageDelta);
+    recordSuccessfulCallUsage(session, callUsage, model);
 
     saveState();
     renderMessages();

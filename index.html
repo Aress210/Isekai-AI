@@ -32,7 +32,8 @@
         </div>
       </header>
       <section class="usage-strip" aria-live="polite">
-        <span id="session-usage-tokens" class="usage-item">Input tokens: 0 | Output tokens: 0</span>
+        <span id="session-usage-tokens" class="usage-item">Last call — input: 0 | output: 0</span>
+        <span id="session-usage-response-cost" class="usage-item">Response cost: $0.000000</span>
         <span id="session-usage-cost" class="usage-item">Chat cost: $0.000000</span>
       </section>
 
@@ -127,11 +128,12 @@
   <dialog id="usage-dialog" class="modal">
     <div class="modal-body">
       <h3>All-time usage</h3>
-      <p class="muted small">Includes usage from all chats, even deleted ones.</p>
+      <p class="muted small">Sums reported OpenRouter usage per API call across all chats. Reset clears every chat and all-time totals.</p>
       <div class="usage-summary">
         <p id="alltime-usage-prompt" class="usage-line">Input tokens: 0</p>
         <p id="alltime-usage-completion" class="usage-line">Output tokens: 0</p>
-        <p id="alltime-usage-cost" class="usage-line">Estimated cost: $0.000000</p>
+        <p id="alltime-usage-total" class="usage-line">Total tokens: 0</p>
+        <p id="alltime-usage-cost" class="usage-line">Total cost: $0.000000</p>
       </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-danger" id="usage-reset">Reset</button>

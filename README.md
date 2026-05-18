@@ -42,6 +42,21 @@ A simple BYOK story chatbot that runs in your browser. Uses [OpenRouter](https:/
 - **Tap AI messages** to edit them
 - **Rename / archive / delete** chats from the sidebar
 - **Auto-extract** — lines starting with `@@CHARACTER:` or `@@PROGRESSION:` in AI replies append to the matching file
+- **Usage tracking** — per API call (last response tokens + cost), per-chat cumulative cost, and all-time totals from OpenRouter-reported usage
+
+## Usage & billing display
+
+The usage strip above the chat shows metrics for the **latest API call only**:
+
+- **Last call input/output tokens** — from OpenRouter `usage.prompt_tokens` and `usage.completion_tokens`
+- **Response cost** — billed cost for that single call (`usage.cost` when provided)
+- **Chat cost** — running total of all response costs in the current chat
+
+Open **Usage** in the top bar for all-time input/output/total tokens and total cost across every chat.
+
+If OpenRouter omits `cost` on a response but token counts are present, the app estimates cost from the model’s published OpenRouter pricing and labels it **(estimated)**.
+
+**Reset** performs a hard reset: all-time totals and every chat’s usage, last-call stats, and per-call ledger are cleared.
 
 ## Files
 
